@@ -11,18 +11,22 @@ import {
   Platform,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { insertarProducto, obtenerProductos } from '../db/database';
-import { enviarACatalogo } from '../db/catalogoApi';
+import { insertarProducto, obtenerProductos, actualizarProducto } from '../db/database';
+import { enviarACatalogo, buscarProductoCascada } from '../db/catalogoApi';
+import BarcodeScanner from '../components/BarcodeScanner';
+
 import { Producto } from '../types';
 
 export default function ProductsScreen() {
   const [productos, setProductos] = useState<Producto[]>([]);
+  const [mostrarScanner, setMostrarScanner] = useState(false);
   const [nombre, setNombre] = useState('');
   const [marca, setMarca] = useState('');
   const [categoria, setCategoria] = useState('');
   const [unidadMedida, setUnidadMedida] = useState('');
   const [precio, setPrecio] = useState('');
   const [codigoBarras, setCodigoBarras] = useState('');
+  const [editandoId, setEditandoId] = useState<number | null>(null);
 
   const cargarProductos = () => {
     setProductos(obtenerProductos());
@@ -34,14 +38,32 @@ export default function ProductsScreen() {
       cargarProductos();
     }, [])
   );
+const handleEditar = (producto: Producto) => {
+    setEditandoId(producto.id);
+    setNombre(producto.nombre);
+    setMarca(producto.marca);
+    setCategoria(producto.categoria);
+    setUnidadMedida(producto.unidadMedida);
+    setPrecio(producto.ultimoPrecio.toString());
+    setCodigoBarras(producto.codigoBarras || '');
+  };
 
+  const handleCancelarEdicion = () => {
+    setEditandoId(null);
+    setNombre('');
+    setMarca('');
+    setCategoria('');
+    setUnidadMedida('');
+    setPrecio('');
+    setCodigoBarras('');
+  };
   const handleGuardar = () => {
     if (!nombre.trim()) {
       Alert.alert('Falta el nombre', 'Ingresá el nombre del producto');
       return;
     }
 
-    insertarProducto({
+    const datosProducto = {
       codigoBarras: codigoBarras.trim() || null,
       nombre: nombre.trim(),
       marca: marca.trim(),
@@ -51,8 +73,15 @@ export default function ProductsScreen() {
       ultimaFechaPrecio: new Date().toISOString(),
       favorito: false,
       activo: true,
-    });
-    // Enviar al catálogo compartido, si tiene código de barras
+    };
+
+    if (editandoId !== null) {
+      actualizarProducto(editandoId, datosProducto);
+    } else {
+      insertarProducto(datosProducto);
+    }
+
+    // Enviar/actualizar en el catálogo compartido, si tiene código de barras
     if (codigoBarras.trim()) {
       enviarACatalogo({
         codigo_barras: codigoBarras.trim(),
@@ -63,15 +92,31 @@ export default function ProductsScreen() {
       });
     }
 
-    // Limpiar el formulario
+    // Limpiar el formulario y salir del modo edición
     setNombre('');
     setMarca('');
     setCategoria('');
     setUnidadMedida('');
     setPrecio('');
     setCodigoBarras('');
+    setEditandoId(null);
 
     cargarProductos();
+  };
+  const handleCodigoEscaneado = async (codigo: string) => {
+    setMostrarScanner(false);
+    const producto = await buscarProductoCascada(codigo);
+
+    if (producto) {
+      Alert.alert(
+        'Producto ya existe',
+        `"${producto.nombre}" ya está en tu catálogo.`
+      );
+      cargarProductos();
+    } else {
+      setCodigoBarras(codigo);
+      Alert.alert('Producto nuevo', 'No lo encontramos. Completá los datos para cargarlo.');
+    }
   };
 
   return (
@@ -79,7 +124,14 @@ export default function ProductsScreen() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <Text style={styles.title}>Productos</Text>
+      <BarcodeScanner
+        visible={mostrarScanner}
+        onScanned={handleCodigoEscaneado}
+        onClose={() => setMostrarScanner(false)}
+      />
+      <Text style={styles.title}>
+        {editandoId !== null ? 'Editar Producto' : 'Productos'}
+      </Text>
 
       <View style={styles.form}>
         <TextInput
@@ -120,10 +172,26 @@ export default function ProductsScreen() {
           onChangeText={setCodigoBarras}
           keyboardType="numeric"
         />
+        <TouchableOpacity
+          style={[styles.boton, { backgroundColor: '#059669', marginBottom: 8 }]}
+          onPress={() => setMostrarScanner(true)}
+        >
+          <Text style={styles.botonTexto}>📷 Escanear código de barras</Text>
+        </TouchableOpacity>
 
         <TouchableOpacity style={styles.boton} onPress={handleGuardar}>
-          <Text style={styles.botonTexto}>Guardar Producto</Text>
+          <Text style={styles.botonTexto}>
+            {editandoId !== null ? 'Actualizar Producto' : 'Guardar Producto'}
+          </Text>
         </TouchableOpacity>
+        {editandoId !== null && (
+          <TouchableOpacity
+            style={[styles.boton, { backgroundColor: '#999', marginTop: 6 }]}
+            onPress={handleCancelarEdicion}
+          >
+            <Text style={styles.botonTexto}>Cancelar edición</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <FlatList
@@ -131,12 +199,12 @@ export default function ProductsScreen() {
         keyExtractor={(item) => item.id.toString()}
         style={styles.lista}
         renderItem={({ item }) => (
-          <View style={styles.itemProducto}>
+          <TouchableOpacity style={styles.itemProducto} onPress={() => handleEditar(item)}>
             <Text style={styles.itemNombre}>{item.nombre}</Text>
             <Text style={styles.itemDetalle}>
               {item.marca} · {item.categoria} · ${item.ultimoPrecio}
             </Text>
-          </View>
+          </TouchableOpacity>
         )}
         ListEmptyComponent={
           <Text style={styles.vacio}>Todavía no cargaste productos</Text>

@@ -4,6 +4,14 @@ import { Producto } from '../types';
 const db = SQLite.openDatabaseSync('control-compras.db');
 
 export function initDatabase() {
+  // TEMPORAL: borra la tabla vieja de compras para que se recree con las columnas nuevas.
+  // Sacar esta línea después de correr la app una vez.
+      db.execSync(`
+      DROP TABLE IF EXISTS precios_historicos;
+      DROP TABLE IF EXISTS items_compra;
+      DROP TABLE IF EXISTS compras;
+  `);
+
   db.execSync(`
     PRAGMA journal_mode = WAL;
 
@@ -23,7 +31,11 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS compras (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       fecha TEXT NOT NULL,
-      total REAL DEFAULT 0
+      total REAL DEFAULT 0,
+      totalSinDescuento REAL DEFAULT 0,
+      descuentoPorcentaje REAL DEFAULT 0,
+      supermercado TEXT,
+      metodoPago TEXT
     );
 
     CREATE TABLE IF NOT EXISTS items_compra (
@@ -47,13 +59,12 @@ export function initDatabase() {
       FOREIGN KEY (compraId) REFERENCES compras(id)
     );
 
-    -- Índice para búsqueda rápida por código de barras
     CREATE INDEX IF NOT EXISTS idx_producto_codigo ON productos(codigoBarras);
-
-    -- Índice para búsqueda por nombre (autocompletado)
     CREATE INDEX IF NOT EXISTS idx_producto_nombre ON productos(nombre);
   `);
 }
+
+// ---------- PRODUCTOS ----------
 
 export function insertarProducto(producto: Omit<Producto, 'id'>): number {
   const result = db.runSync(
@@ -72,6 +83,33 @@ export function insertarProducto(producto: Omit<Producto, 'id'>): number {
     ]
   );
   return result.lastInsertRowId;
+}
+
+export function actualizarProducto(id: number, producto: Omit<Producto, 'id'>) {
+  db.runSync(
+    `UPDATE productos
+     SET codigoBarras = ?, nombre = ?, marca = ?, categoria = ?, unidadMedida = ?, ultimoPrecio = ?, ultimaFechaPrecio = ?, favorito = ?, activo = ?
+     WHERE id = ?`,
+    [
+      producto.codigoBarras,
+      producto.nombre,
+      producto.marca,
+      producto.categoria,
+      producto.unidadMedida,
+      producto.ultimoPrecio,
+      producto.ultimaFechaPrecio,
+      producto.favorito ? 1 : 0,
+      producto.activo ? 1 : 0,
+      id,
+    ]
+  );
+}
+
+export function actualizarPrecioProducto(id: number, nuevoPrecio: number, fecha: string) {
+  db.runSync(
+    `UPDATE productos SET ultimoPrecio = ?, ultimaFechaPrecio = ? WHERE id = ?`,
+    [nuevoPrecio, fecha, id]
+  );
 }
 
 export function obtenerProductos(): Producto[] {
@@ -94,5 +132,81 @@ export function buscarProductoPorCodigo(codigo: string): Producto | null {
   return { ...row, favorito: !!row.favorito, activo: !!row.activo };
 }
 
+// ---------- COMPRAS ----------
 
+export interface CompraConItems {
+  id: number;
+  fecha: string;
+  total: number;
+  totalSinDescuento: number;
+  descuentoPorcentaje: number;
+  supermercado: string;
+  metodoPago: string;
+}
+
+export function crearCompra(
+  fecha: string,
+  total: number,
+  totalSinDescuento: number,
+  descuentoPorcentaje: number,
+  supermercado: string,
+  metodoPago: string
+): number {
+  const result = db.runSync(
+    `INSERT INTO compras (fecha, total, totalSinDescuento, descuentoPorcentaje, supermercado, metodoPago)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [fecha, total, totalSinDescuento, descuentoPorcentaje, supermercado, metodoPago]
+  );
+  return result.lastInsertRowId;
+}
+
+export function obtenerCompras(): CompraConItems[] {
+  return db.getAllSync<CompraConItems>(
+    `SELECT * FROM compras ORDER BY fecha DESC`
+  );
+}
+
+export function obtenerItemsDeCompra(compraId: number) {
+  return db.getAllSync<any>(
+    `SELECT items_compra.*, productos.nombre, productos.marca
+     FROM items_compra
+     JOIN productos ON productos.id = items_compra.productoId
+     WHERE compraId = ?`,
+    [compraId]
+  );
+}
+
+export function insertarItemCompra(
+  compraId: number,
+  productoId: number,
+  cantidad: number,
+  precioUnitario: number,
+  subtotal: number
+) {
+  db.runSync(
+    `INSERT INTO items_compra (compraId, productoId, cantidad, precioUnitario, subtotal)
+     VALUES (?, ?, ?, ?, ?)`,
+    [compraId, productoId, cantidad, precioUnitario, subtotal]
+  );
+}
+
+// ---------- PRECIOS HISTÓRICOS ----------
+
+export function insertarPrecioHistorico(
+  productoId: number,
+  precio: number,
+  fecha: string,
+  compraId: number
+) {
+  db.runSync(
+    `INSERT INTO precios_historicos (productoId, precio, fecha, compraId)
+     VALUES (?, ?, ?, ?)`,
+    [productoId, precio, fecha, compraId]
+  );
+}
+export function obtenerProductoPorId(id: number): Producto | null {
+  const row = db.getFirstSync<any>(`SELECT * FROM productos WHERE id = ?`, [id]);
+  if (!row) return null;
+  return { ...row, favorito: !!row.favorito, activo: !!row.activo };
+}
 export default db;
