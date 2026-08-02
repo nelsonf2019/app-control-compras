@@ -209,4 +209,29 @@ export function obtenerProductoPorId(id: number): Producto | null {
   if (!row) return null;
   return { ...row, favorito: !!row.favorito, activo: !!row.activo };
 }
+
+export function sincronizarCatalogoLocal(productosRemotos: any[]) {
+  if (!productosRemotos || !Array.isArray(productosRemotos)) return;
+
+  for (const remoto of productosRemotos) {
+    if (!remoto.codigo_barras) continue;
+
+    // Buscar si existe localmente
+    const existe = buscarProductoPorCodigo(remoto.codigo_barras);
+    if (!existe) {
+      insertarProducto({
+        codigoBarras: remoto.codigo_barras,
+        nombre: remoto.nombre,
+        marca: remoto.marca || '',
+        categoria: remoto.categoria || '',
+        unidadMedida: remoto.unidad_medida || '',
+        ultimoPrecio: 0,
+        ultimaFechaPrecio: null,
+        favorito: false,
+        activo: true,
+      });
+    }
+  }
+}
+
 export default db;

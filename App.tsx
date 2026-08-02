@@ -1,18 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text } from 'react-native';
-import { initDatabase } from './db/database';
+import { initDatabase, sincronizarCatalogoLocal } from './db/database';
+import { obtenerCatalogoCompleto } from './db/catalogoApi';
 import AppNavigator from './navigation/AppNavigator';
 
 export default function App() {
   const [dbReady, setDbReady] = useState(false);
 
   useEffect(() => {
-    try {
-      initDatabase();
-      setDbReady(true);
-    } catch (error) {
-      console.error('Error iniciando la base de datos:', error);
-    }
+    const iniciar = async () => {
+      try {
+        initDatabase();
+        setDbReady(true); // la app ya es usable, no esperamos la sincronización
+
+        // Sincronización en segundo plano, sin bloquear la pantalla
+        const catalogoRemoto = await obtenerCatalogoCompleto();
+        sincronizarCatalogoLocal(catalogoRemoto);
+      } catch (error) {
+        console.error('Error iniciando la app:', error);
+        setDbReady(true);
+      }
+    };
+
+    iniciar();
   }, []);
 
   if (!dbReady) {

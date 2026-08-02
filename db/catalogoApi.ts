@@ -73,3 +73,15 @@ export async function actualizarPrecioEnCatalogo(codigoBarras: string, precio: n
     console.log('No se pudo actualizar precio en catálogo:', error.message);
   }
 }
+
+export async function obtenerCatalogoCompleto() {
+  const { data, error } = await supabase
+    .from('productos_catalogo')
+    .select('*');
+
+  if (error) {
+    console.error('Error al obtener catálogo completo:', error.message);
+    return [];
+  }
+  return data || [];
+}
